@@ -3,6 +3,7 @@ import { useAuth } from '../hooks/useAuth';
 import { getRoleBadgeColor, getRoleDisplayName, isOperatorOrAdmin } from '../utils/permissions';
 import { formatAuditDate } from '../utils/formatDate';
 import { User, Shield, Key, Lock, AlertCircle, LogOut } from 'lucide-react';
+import { isConfigured } from '../services/supabase';
 
 export function Profile() {
   const { user, profile, role, logout } = useAuth();
@@ -88,9 +89,11 @@ export function Profile() {
         <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 flex items-start gap-3 text-xs text-slate-400">
           <Lock className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
           <div>
-            <span className="font-bold text-slate-300">Role Immutability Enforcement:</span>
+            <span className="font-bold text-slate-300">Role Assignment Notice:</span>
             <p className="mt-0.5 text-slate-400 leading-relaxed">
-              In accordance with Zero-Trust principles, normal users cannot modify their own assigned role. Only authorized PostgreSQL Database Administrators can alter profile permissions via secure database migration.
+              {isConfigured
+                ? 'Normal users cannot modify their own assigned role. Only authorized database administrators can alter profile permissions.'
+                : 'In offline local mode, role boundaries are enforced in the browser service layer for workflow testing; use a configured backend for tamper-resistant enforcement.'}
             </p>
           </div>
         </div>

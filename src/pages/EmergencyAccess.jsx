@@ -15,6 +15,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { StatusBadge } from '../components/StatusBadge';
+import { isConfigured } from '../services/supabase';
 
 export function EmergencyAccess() {
   const [resources, setResources] = useState([]);
@@ -32,20 +33,12 @@ export function EmergencyAccess() {
   const { role } = useAuth();
 
   // ============================================================
-  // ADMIN ACCESS RESTRICTION
-  // Administrators manage protected documents and approve
-  // emergency requests. They do not submit emergency requests.
-  // ============================================================
-
-  if (role === 'admin') {
-    return <Navigate to="/admin-dashboard" replace />;
-  }
-
-  // ============================================================
   // LOAD PROTECTED DOCUMENTS
   // ============================================================
 
   useEffect(() => {
+    if (role === 'admin') return;
+
     emergencyAccessService
       .getResources()
       .then(data => {
@@ -61,7 +54,17 @@ export function EmergencyAccess() {
         )
       )
       .finally(() => setLoadingResources(false));
-  }, []);
+  }, [role]);
+
+  // ============================================================
+  // ADMIN ACCESS RESTRICTION
+  // Administrators manage protected documents and approve
+  // emergency requests. They do not submit emergency requests.
+  // ============================================================
+
+  if (role === 'admin') {
+    return <Navigate to="/admin" replace />;
+  }
 
   const selectedResource = resources.find(
     r => r.id === selectedResourceId
@@ -79,6 +82,13 @@ export function EmergencyAccess() {
     if (role === 'admin') {
       setError(
         'Administrators cannot submit emergency access requests.'
+      );
+      return;
+    }
+
+    if (isConfigured) {
+      setError(
+        'Request submission is disabled in Online Mode because the current supabase/schema.sql does not yet include incident-aware columns or the matching request_emergency_access RPC signature. Your entered text has been kept.'
       );
       return;
     }
@@ -171,7 +181,9 @@ export function EmergencyAccess() {
             </h1>
 
             <p className="mt-1 text-xs text-slate-400">
-              Offline incident-aware access to protected organizational documents.
+              {isConfigured
+                ? 'Online Mode (Supabase) — incident-aware request submission is currently unavailable pending schema upgrade.'
+                : 'Offline Mode — incident-aware access requests stored locally on this device.'}
             </p>
 
           </div>
@@ -294,24 +306,31 @@ export function EmergencyAccess() {
               </div>
             )}
 
-            {/* OFFLINE ENGINE */}
+            {/* MODE / AUTHORIZATION NOTICE */}
 
-            <div className="rounded-xl border border-emerald-900/40 bg-emerald-950/10 p-4">
-
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-
-                <ShieldCheck className="h-4 w-4" />
-
-                OFFLINE AUTHORIZATION ENGINE
-
+            {isConfigured ? (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-950/20 p-4">
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>SUBMISSION DISABLED IN ONLINE MODE (SCHEMA MISMATCH)</span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-amber-200/90">
+                  The current <code className="font-mono text-amber-100">supabase/schema.sql</code> defines{' '}
+                  <code className="font-mono text-amber-100">request_emergency_access(p_resource_id, p_justification, p_duration_minutes)</code>{' '}
+                  without incident or relevance fields. Submission is disabled here so requests are never silently sent in the wrong format or saved to a separate local database.
+                </p>
               </div>
-
-              <p className="mt-1 text-[11px] text-slate-400">
-                The incident/document relevance check runs locally.
-                No external AI or internet connection is required.
-              </p>
-
-            </div>
+            ) : (
+              <div className="rounded-xl border border-emerald-900/40 bg-emerald-950/10 p-4">
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
+                  <ShieldCheck className="h-4 w-4" />
+                  OFFLINE AUTHORIZATION ENGINE
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  The incident/document relevance check runs locally on this device. No external AI or internet connection is required. Requests stay in this browser and are not automatically visible on other devices.
+                </p>
+              </div>
+            )}
 
             {/* ================================================= */}
             {/* INCIDENT NAME */}
@@ -319,9 +338,14 @@ export function EmergencyAccess() {
 
             <div>
 
-              <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
-                1. Incident Name
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  1. Incident Name
+                </label>
+                <span className="text-[10px] font-mono text-slate-500">
+                  {incidentName.trim().length}/3 min chars
+                </span>
+              </div>
 
               <input
                 type="text"
@@ -330,6 +354,7 @@ export function EmergencyAccess() {
                   setIncidentName(e.target.value)
                 }
                 required
+                minLength={3}
                 placeholder="e.g. Database Server Failure"
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-red-500 focus:outline-none"
               />
@@ -342,9 +367,14 @@ export function EmergencyAccess() {
 
             <div>
 
-              <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
-                2. Incident Description
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  2. Incident Description
+                </label>
+                <span className="text-[10px] font-mono text-slate-500">
+                  {incidentDescription.trim().length}/10 min chars
+                </span>
+              </div>
 
               <textarea
                 value={incidentDescription}
@@ -352,6 +382,7 @@ export function EmergencyAccess() {
                   setIncidentDescription(e.target.value)
                 }
                 required
+                minLength={10}
                 rows={3}
                 placeholder="Describe what is happening, for example: Production database server has crashed and recovery is required."
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-red-500 focus:outline-none"
@@ -375,6 +406,12 @@ export function EmergencyAccess() {
                   Loading protected documents...
                 </div>
 
+              ) : resources.length === 0 ? (
+
+                <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3.5 text-xs text-amber-200">
+                  No protected documents are currently enabled for Break-Glass emergency access. Ask an administrator or operator to enable a document in Protected Documents.
+                </div>
+
               ) : (
 
                 <>
@@ -393,7 +430,7 @@ export function EmergencyAccess() {
                         value={res.id}
                       >
                         {res.name} (
-                        {res.sensitivity_level.toUpperCase()}
+                        {(res.sensitivity_level || 'protected').toUpperCase()}
                         )
                       </option>
                     ))}
@@ -408,7 +445,7 @@ export function EmergencyAccess() {
 
                         <Lock className="h-3.5 w-3.5" />
 
-                        {selectedResource.category}
+                        {selectedResource.category || 'Protected Document'}
                         {' · '}
                         Emergency-only
 
@@ -434,9 +471,14 @@ export function EmergencyAccess() {
 
             <div>
 
-              <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
-                4. Why is this document needed?
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  4. Why is this document needed?
+                </label>
+                <span className="text-[10px] font-mono text-slate-500">
+                  {justification.trim().length}/10 min chars
+                </span>
+              </div>
 
               <textarea
                 value={justification}
@@ -444,6 +486,7 @@ export function EmergencyAccess() {
                   setJustification(e.target.value)
                 }
                 required
+                minLength={10}
                 rows={3}
                 placeholder="Explain why this document is necessary to resolve the incident."
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-red-500 focus:outline-none"
@@ -491,13 +534,22 @@ export function EmergencyAccess() {
             {/* SUBMIT */}
             {/* ================================================= */}
 
-            <div className="border-t border-slate-800/80 pt-6">
+            <div className="border-t border-slate-800/80 pt-6 space-y-3">
+
+              {error && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">
+                  <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
 
               <button
                 type="submit"
                 disabled={
+                  isConfigured ||
                   submitting ||
-                  loadingResources
+                  loadingResources ||
+                  resources.length === 0
                 }
                 className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 py-3.5 text-sm font-extrabold text-white disabled:opacity-50"
               >
@@ -510,7 +562,7 @@ export function EmergencyAccess() {
 
                   <>
                     <Flame className="h-5 w-5" />
-                    TRANSMIT EMERGENCY REQUEST
+                    {isConfigured ? 'DISABLED IN ONLINE MODE' : 'TRANSMIT EMERGENCY REQUEST'}
                   </>
 
                 )}
@@ -518,8 +570,9 @@ export function EmergencyAccess() {
               </button>
 
               <p className="mt-3 text-center text-[11px] text-slate-500">
-                All emergency requests enter the administrator
-                queue and require review by an authorized administrator.
+                {isConfigured
+                  ? 'Upgrade supabase/schema.sql to enable incident-aware requests in Online Mode. Switch to Offline Mode (no VITE_SUPABASE_* env vars) to test locally.'
+                  : 'Submitted requests are stored locally on this device and queued for review by an authorized local operator or administrator.'}
               </p>
 
             </div>

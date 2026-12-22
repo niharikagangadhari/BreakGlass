@@ -349,23 +349,65 @@ Active Sessions
 
 Verify that the document becomes locked after the session expires.
 
-📴 Testing Without Internet
+📴 Testing Offline Behavior (Production Build)
 
-The core prototype can be tested without an active internet connection.
+The production build generates a Workbox service worker (`dist/sw.js`) via `vite-plugin-pwa`, registered manually by `src/components/PWAUpdatePrompt.jsx` (using `registerType: 'prompt'` so active emergency sessions are never reloaded automatically). Private Supabase API responses are **not** cached in the service worker.
 
-Recommended test:
+### 7-Step Manual Offline Verification Checklist
 
-1. Start the application
-2. Confirm the offline application loads
-3. Disconnect the internet
-4. Login
-5. Submit an emergency request
-6. Login as administrator
-7. Approve the request
-8. Login as the user
-9. Open the approved document
-10. Verify expiration
-11. Check the audit trail
+1. **Load online**
+   ```bash
+   npm install
+   npm run build
+   npm run preview
+   ```
+   Open the preview URL (default `http://localhost:4173/`) in a Chromium-based browser while online.
+
+2. **Wait for offline-ready**
+   - In DevTools → **Application → Service Workers**, confirm `sw.js` is **activated and running**.
+   - Confirm the toast `"Application cached — ready to work offline"` appears.
+   - Check **Cache Storage** to confirm the app shell (`index.html`, JS, CSS, local `@fontsource` fonts, PNG icons, and `offline.html`) is precached, and that no Supabase API cache exists.
+
+3. **Disconnect & reload**
+   - In DevTools → **Network**, set throttling to **Offline** (or disconnect your network).
+   - Confirm the header badge shows **Offline** and the bottom banner explains the active mode (device-local storage in Offline Mode, or connectivity required in Supabase Online Mode).
+   - Reload `/` and navigate directly to `/login`, `/dashboard`, `/emergency-access`, `/active-sessions`, `/audit-logs`, `/admin`, and `/protected-documents`.
+
+4. **Sign in offline** *(Offline Mode — when `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` are not configured)*
+   - On `/login`, confirm the **Offline Mode · Stored on this device only** notice is visible.
+   - Sign in using the local demo account `user@breakglass.internal` / `password123`.
+
+5. **Submit & review a request**
+   - Submit an emergency access request with an incident name, description, protected document, justification, and duration.
+   - Sign out, sign in as `admin@breakglass.internal` or `operator@breakglass.internal` (`password123`), open `/admin`, and approve or reject the request.
+   - Reload or close and reopen the browser tab to confirm the saved request and decision persist.
+
+6. **Verify access, expiry, revocation, and audit history**
+   - Sign back in as `user@breakglass.internal`, open **Active Sessions**, and open the approved document.
+   - Verify manual revocation immediately removes the active session and locks document access.
+   - For expiry, wait past `expires_at` (or set a stored request's `expires_at` in `localStorage` to a past timestamp while offline, then reload) and verify the session moves to `expired`, cannot be opened or revoked, and cannot appear active on next launch.
+   - Check **Audit Trail** for `EMERGENCY_ACCESS_REQUESTED`, approval/rejection, `PROTECTED_DOCUMENT_ACCESSED`, and `EMERGENCY_ACCESS_REVOKED` / `EMERGENCY_ACCESS_EXPIRED` entries.
+
+7. **Reconnect and confirm sync messaging**
+   - Restore network connectivity (DevTools → **Network → No throttling**).
+   - Confirm the header switches back to **Online** and the reconnect toast states plainly that **local Offline Mode records stay on this device and do not automatically sync** (or, in Online Mode, that failed Supabase actions were not queued).
+
+**Expected Results**
+- Cached pages, routes, local Inter / JetBrains Mono fonts, and icons load offline without network errors.
+- In Offline Mode (`localStorage` key `breakglass_offline_db_v2`), requests, decisions, temporary access, expiry, revocation, and audit logs persist across reloads on the same device.
+- When a new build is deployed, the prompt shows `"A new version of Break Glass is available."` with manual **Reload now** / **Later** buttons.
+
+**Limitations & Known Schema Gaps**
+- The device must visit the app online at least once so the service worker can cache the app shell and assets.
+- **Device-local storage only**: Offline Mode uses unencrypted browser `localStorage` (`breakglass_offline_db_v2`). Offline requests and approvals are **not visible** to users or operators on other disconnected devices, do **not** automatically sync on reconnect, and are **not tamper-proof or production-secure** for real industrial emergency operations.
+- **Online Mode (`supabase/schema.sql`) mismatches**:
+  - `protected_resources` in `schema.sql` lacks `break_glass_enabled`, `storage_path`, `document_type`, and `'low'`/`'medium'` sensitivity values.
+  - RLS policy `resources_write_admin_only` restricts resource writes to `admin`, while the UI treats `operator` and `admin` as allowed.
+  - `emergency_requests` lacks `incident_name`, `incident_description`, `relevance_score`, `relevance_threshold`, `relevance_decision`, and `matched_keywords`; `request_emergency_access` accepts 3 arguments instead of the incident-aware payload, so submission is explicitly disabled in Online Mode.
+  - `getAuthorizedDocument` has no Supabase Storage or `document_content` backend wired yet, so document viewing is unavailable in Online Mode.
+  - PostgREST joins in the service layer reference `profiles` FKs, while `schema.sql` defines FKs to `auth.users(id)`.
+- In Online Mode, failed server requests display an explicit error and **never** silently fall back to local storage.
+
 ⚙️ Environment Configuration
 
 Supabase configuration can be supplied through environment variables when remote functionality is enabled.
@@ -381,29 +423,22 @@ Never commit real secrets or private credentials to a public repository.
 
 🚧 Current Development Status
 Implemented
- Offline authentication
- Role-based access
- Emergency access requests
- Incident details
- Protected resource selection
- Administrative request review
- Request approval
- Request rejection
- Temporary access duration
- Access expiration
- Document access authorization
- Document expiration lock
- Audit logging
- Offline local database
- Protected document management
+ Offline authentication (demo/local accounts)
+ Role-based access (user / operator / admin)
+ Emergency access requests & incident details
+ Protected resource selection & management
+ Administrative request review (approve / reject)
+ Temporary access duration & expiration lock (including cold-start expiry)
+ Session revocation & audit logging
+ Offline local database with storage error handling
+ PWA service worker & offline app-shell caching (no private API caching)
+ Manual update prompt (session-safe) & online/offline status UI
 Planned
- Actual document file upload
- IndexedDB-based document storage
- PWA service worker
- Installable application
- Secure production document storage
- Production deployment
- Enhanced encryption and device security
+ Actual document file upload & Supabase Storage integration
+ IndexedDB-based document storage (if large binary files are added)
+ Upgraded Supabase schema/RPCs matching the incident-aware request payload
+ Automatic cloud synchronization & conflict resolution
+ Enhanced encryption, tamper-evident audit logs, and production deployment
 🔮 Future Scope
 
 Future versions of Break Glass can include:

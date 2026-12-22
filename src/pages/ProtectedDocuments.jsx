@@ -17,6 +17,7 @@ import {
 
 import { useAuth } from '../hooks/useAuth';
 import { emergencyAccessService } from '../services/emergencyAccess';
+import { Modal } from '../components/Modal';
 
 export function ProtectedDocuments() {
     const { role } = useAuth();
@@ -30,6 +31,7 @@ export function ProtectedDocuments() {
 
     const [showAddModal, setShowAddModal] = useState(false);
     const [editingDocument, setEditingDocument] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
 
     const [form, setForm] = useState({
         name: '',
@@ -193,21 +195,23 @@ export function ProtectedDocuments() {
     // DELETE DOCUMENT
     // ------------------------------------------------------------
 
-    const handleDelete = async (document) => {
-        const confirmed = window.confirm(
-            `Delete "${document.name}" from the protected document registry?\n\nThis does not necessarily delete the physical file from storage.`
-        );
+    const handleDelete = (document) => {
+        setDeleteTarget(document);
+    };
 
-        if (!confirmed) return;
+    const confirmDelete = async () => {
+        if (!deleteTarget) return;
 
         try {
+            setSaving(true);
             setError('');
             setSuccess('');
 
             await emergencyAccessService.deleteProtectedResource(
-                document.id
+                deleteTarget.id
             );
 
+            setDeleteTarget(null);
             setSuccess('Document removed from the protected registry.');
 
             await loadDocuments();
@@ -218,6 +222,8 @@ export function ProtectedDocuments() {
                 err.message ||
                 'Failed to delete protected document.'
             );
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -851,6 +857,42 @@ export function ProtectedDocuments() {
                 </div>
 
             )}
+
+            <Modal
+                isOpen={Boolean(deleteTarget)}
+                onClose={() => {
+                    if (!saving) setDeleteTarget(null);
+                }}
+                title="Remove Protected Document"
+                subtitle={deleteTarget?.name}
+            >
+                <div className="space-y-4 text-xs text-slate-300">
+                    <p className="leading-relaxed text-slate-400">
+                        Remove <span className="font-semibold text-white">{deleteTarget?.name}</span> from
+                        the protected document registry? This does not delete any physical file stored
+                        externally.
+                    </p>
+                    <div className="flex justify-end gap-3 pt-2">
+                        <button
+                            type="button"
+                            onClick={() => setDeleteTarget(null)}
+                            disabled={saving}
+                            className="rounded-lg border border-slate-700 px-3.5 py-2 font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={confirmDelete}
+                            disabled={saving}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 font-bold text-white hover:bg-red-500 disabled:opacity-50"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>{saving ? 'Removing...' : 'Remove Document'}</span>
+                        </button>
+                    </div>
+                </div>
+            </Modal>
 
         </div>
     );

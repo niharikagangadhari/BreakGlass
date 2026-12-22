@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useEmergencyRequests } from '../hooks/useEmergencyRequests';
@@ -6,6 +6,7 @@ import { StatCard } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
 import { SessionCard } from '../components/SessionCard';
 import { emergencyAccessService } from '../services/emergencyAccess';
+import { isConfigured } from '../services/supabase';
 
 import {
   ShieldAlert,
@@ -38,6 +39,7 @@ export function Dashboard() {
     activeSessions,
     pendingRequests,
     loading,
+    error,
     refresh,
   } = useEmergencyRequests();
 
@@ -46,16 +48,19 @@ export function Dashboard() {
   const isAdmin = role === 'admin';
   const isPrivileged = isOperatorOrAdmin(role);
 
+  const [actionError, setActionError] = useState('');
+
   // ------------------------------------------------------------
   // REVOKE ACTIVE SESSION
   // ------------------------------------------------------------
 
   const handleRevokeSession = async (session) => {
     try {
+      setActionError('');
       await emergencyAccessService.revokeEmergencyAccess(session.id);
       await refresh();
     } catch (err) {
-      alert(err.message || 'Failed to revoke session');
+      setActionError(err.message || 'Failed to revoke session.');
     }
   };
 
@@ -101,8 +106,9 @@ export function Dashboard() {
                 </h1>
 
                 <p className="mt-1 text-xs sm:text-sm text-slate-400">
-                  Operating under strict Row Level Security. All emergency
-                  elevations require verified justification and peer authorization.
+                  {isConfigured
+                    ? 'Operating under Supabase Row Level Security. All emergency elevations require verified justification and peer authorization.'
+                    : 'Running in offline local browser mode. Requests, approvals, expirations, and audit logs are stored locally on this device.'}
                 </p>
               </>
             )}
@@ -114,7 +120,7 @@ export function Dashboard() {
           {/* REQUEST BUTTON — USERS ONLY */}
           {/* ================================================== */}
 
-          {!isAdmin && (
+          {!isPrivileged && (
             <button
               onClick={() => navigate('/emergency-access')}
               className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-red-950/60 hover:from-red-500 hover:to-rose-500 border border-red-400/40 transition-all hover:scale-[1.02] active:scale-[0.98]"
@@ -154,6 +160,34 @@ export function Dashboard() {
         </div>
       </div>
 
+
+      {/* ====================================================== */}
+      {/* LOAD ERROR (e.g. offline with Supabase configured)     */}
+      {/* ====================================================== */}
+
+      {(error || actionError) && (
+        <div className="rounded-xl border border-red-500/40 bg-red-950/20 p-4 flex items-start justify-between gap-3 text-xs text-red-300">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-red-200">
+                {actionError ? 'Action failed' : 'Unable to load emergency requests'}
+              </p>
+              <p className="mt-0.5 text-red-300/80">{actionError || error}</p>
+            </div>
+          </div>
+          {actionError && (
+            <button
+              type="button"
+              onClick={() => setActionError('')}
+              className="text-slate-400 hover:text-white font-bold"
+              aria-label="Dismiss error"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ====================================================== */}
       {/* EMERGENCY ACCESS POLICY */}
@@ -239,16 +273,18 @@ export function Dashboard() {
           </div>
 
 
-          <button
-            onClick={() => navigate('/emergency-access')}
-            className="text-xs font-bold text-red-400 hover:text-red-300 underline underline-offset-4 flex items-center gap-1 shrink-0"
-          >
-            <span>
-              Initiate Protocol
-            </span>
+          {!isPrivileged && (
+            <button
+              onClick={() => navigate('/emergency-access')}
+              className="text-xs font-bold text-red-400 hover:text-red-300 underline underline-offset-4 flex items-center gap-1 shrink-0"
+            >
+              <span>
+                Initiate Protocol
+              </span>
 
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
 
         </div>
 
@@ -318,9 +354,9 @@ export function Dashboard() {
 
           <StatCard
             title="Audit Status"
-            value="100% VERIFIED"
+            value={isConfigured ? 'REMOTE LOG' : 'LOCAL LOG'}
             icon={FileCheck}
-            description="Postgres RLS immutable"
+            description={isConfigured ? 'Supabase Postgres audit trail' : 'Browser localStorage trail'}
             variant="success"
           />
 
@@ -369,7 +405,7 @@ export function Dashboard() {
                 key={session.id}
                 session={session}
                 onRevoke={handleRevokeSession}
-                canRevoke={true}
+                canRevoke={isPrivileged || session.user_id === user?.id}
               />
             ))}
 

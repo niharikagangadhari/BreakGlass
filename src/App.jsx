@@ -4,6 +4,7 @@ import { useAuth } from './hooks/useAuth';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Login } from './pages/Login';
+import { Landing } from './pages/Landing';
 import { Dashboard } from './pages/Dashboard';
 import { EmergencyAccess } from './pages/EmergencyAccess';
 import { AdminDashboard } from './pages/AdminDashboard';
@@ -178,18 +179,6 @@ export function App() {
           }
         />
 
-        {/* Root redirect */}
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-
-        {/* 404 Route */}
-        <Route
-          path="*"
-          element={
-            <MainLayout>
-              <NotFound />
-            </MainLayout>
-          }
-        />
         {/* Protected Document Management */}
         <Route
           path="/protected-documents"
@@ -199,6 +188,19 @@ export function App() {
                 <ProtectedDocuments />
               </MainLayout>
             </AdminRoute>
+          }
+        />
+
+        {/* Public Introduction Page */}
+        <Route path="/" element={<Landing />} />
+
+        {/* 404 Route */}
+        <Route
+          path="*"
+          element={
+            <MainLayout>
+              <NotFound />
+            </MainLayout>
           }
         />
       </Routes>

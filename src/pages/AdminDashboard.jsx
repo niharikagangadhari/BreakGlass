@@ -31,6 +31,7 @@ export function AdminDashboard() {
     requests,
     activeSessions,
     pendingRequests,
+    error: loadError,
     refresh,
   } = useEmergencyRequests();
 
@@ -186,9 +187,11 @@ export function AdminDashboard() {
 
   const handleRunSecurityRpcTest = async () => {
     if (pendingRequests.length === 0) {
-      alert(
-        'Please create a pending request first to test unauthorized RPC rejection.'
-      );
+      setSecurityTestResult({
+        success: false,
+        message: 'Create a pending request first to test approval authorization.',
+        type: 'warning',
+      });
       return;
     }
 
@@ -198,10 +201,7 @@ export function AdminDashboard() {
     setSecurityTestResult(null);
 
     try {
-      const res =
-        await emergencyAccessService.approveEmergencyAccess(
-          testTarget.id
-        );
+      await emergencyAccessService.approveEmergencyAccess(testTarget.id);
 
       setSecurityTestResult({
         success: true,
@@ -351,7 +351,7 @@ export function AdminDashboard() {
       {/* ERROR MESSAGE */}
       {/* ====================================================== */}
 
-      {actionError && (
+      {(actionError || loadError) && (
         <div className="flex items-start justify-between gap-4 rounded-xl border border-red-500/30 bg-red-950/20 p-4">
 
           <div className="flex items-start gap-3">
@@ -361,22 +361,24 @@ export function AdminDashboard() {
 
             <div>
               <p className="text-xs font-bold text-red-300">
-                Operation Failed
+                {actionError ? 'Operation Failed' : 'Unable to Load Requests'}
               </p>
 
               <p className="mt-0.5 text-xs text-red-400/80">
-                {actionError}
+                {actionError || loadError}
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => setActionError('')}
-            className="text-slate-500 hover:text-white"
-            aria-label="Dismiss error message"
-          >
-            ✕
-          </button>
+          {actionError && (
+            <button
+              onClick={() => setActionError('')}
+              className="text-slate-500 hover:text-white"
+              aria-label="Dismiss error message"
+            >
+              ✕
+            </button>
+          )}
         </div>
       )}
 

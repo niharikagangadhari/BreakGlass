@@ -14,10 +14,10 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import {
   isOperatorOrAdmin,
-  getRoleDisplayName,
   getRoleBadgeColor,
 } from '../utils/permissions';
 import { useEmergencyRequests } from '../hooks/useEmergencyRequests';
+import { isConfigured } from '../services/supabase';
 
 export function Sidebar({ isOpen, onClose }) {
   const { user, profile, role, logout } = useAuth();
@@ -119,8 +119,14 @@ export function Sidebar({ isOpen, onClose }) {
                 BREAK GLASS
               </span>
 
-              <span className="rounded bg-red-500/20 px-1.5 py-0.2 text-[10px] font-bold text-red-400 border border-red-500/30">
-                PROD
+              <span
+                className={`rounded px-1.5 py-0.2 text-[10px] font-bold border ${
+                  isConfigured
+                    ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
+                    : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                }`}
+              >
+                {isConfigured ? 'ONLINE' : 'LOCAL'}
               </span>
             </div>
 
@@ -185,6 +191,29 @@ export function Sidebar({ isOpen, onClose }) {
             );
           })}
         </nav>
+
+        {/* Mode & Limitations Notice */}
+        <div className="mx-3 mb-3 rounded-lg border border-slate-800 bg-[#070C1E]/80 p-3 text-[11px] leading-relaxed text-slate-400">
+          {isConfigured ? (
+            <>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-blue-300">
+                Online Mode · Supabase
+              </p>
+              <p className="mt-1">
+                Actions go directly to Supabase with no silent fallback to local browser storage.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                Offline Mode · Device Only
+              </p>
+              <p className="mt-1">
+                Data stays in this browser only. Other devices cannot see it, and it does not auto-sync when online. Prototype use only.
+              </p>
+            </>
+          )}
+        </div>
 
         {/* Footer Identity & Logout */}
         <div className="border-t border-slate-800/80 p-4 bg-[#070C1E]/60">

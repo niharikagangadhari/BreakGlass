@@ -7,10 +7,11 @@ import { Modal } from '../components/Modal';
 import { Clock, ShieldAlert, AlertTriangle, AlertOctagon, Info, CheckCircle2 } from 'lucide-react';
 import { isOperatorOrAdmin } from '../utils/permissions';
 import { useNavigate } from 'react-router-dom';
+import { isConfigured } from '../services/supabase';
 
 export function ActiveSessions() {
   const { user, role } = useAuth();
-  const { activeSessions, refresh, loading } = useEmergencyRequests();
+  const { activeSessions, refresh, loading, error: loadError } = useEmergencyRequests();
   const navigate = useNavigate();
 
   const [revokingSession, setRevokingSession] = useState(null);
@@ -55,12 +56,14 @@ export function ActiveSessions() {
           </p>
         </div>
 
-        <button
-          onClick={() => navigate('/emergency-access')}
-          className="rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-500 transition-colors border border-red-400/30"
-        >
-          Request New Access
-        </button>
+        {!isOperatorOrAdmin(role) && (
+          <button
+            onClick={() => navigate('/emergency-access')}
+            className="rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-500 transition-colors border border-red-400/30"
+          >
+            Request New Access
+          </button>
+        )}
       </div>
 
       {/* Authoritative Notice */}
@@ -68,13 +71,42 @@ export function ActiveSessions() {
         <Info className="h-5 w-5 text-blue-400 shrink-0 mt-0.5" />
         <div>
           <span className="font-bold text-blue-200 uppercase tracking-wide">
-            Enterprise Security Notice:
+            {isConfigured ? 'Expiration Enforcement Notice:' : 'Offline Local Mode Notice:'}
           </span>
           <p className="mt-0.5 text-blue-300/80">
-            The frontend countdown timer is purely a visual aid for operators. The PostgreSQL database expiration timestamp (<code className="text-blue-200 font-mono">expires_at</code>) is the sole authoritative source of truth and enforces access cut-off regardless of browser state.
+            {isConfigured ? (
+              <>
+                The countdown timer is a visual aid. The database expiration timestamp (
+                <code className="text-blue-200 font-mono">expires_at</code>) is authoritative and
+                cuts off access when the session expires.
+              </>
+            ) : (
+              <>
+                The countdown timer is a visual aid. Each check re-evaluates the stored{' '}
+                <code className="text-blue-200 font-mono">expires_at</code> timestamp in local
+                browser storage and locks the document once expired — even if the device was offline
+                when it expired.
+              </>
+            )}
           </p>
         </div>
       </div>
+
+      {isConfigured && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4 flex items-start gap-3 text-xs text-amber-200">
+          <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold text-amber-100 uppercase tracking-wide">
+              Remote Document Viewing Not Wired:
+            </span>
+            <p className="mt-0.5 text-amber-200/85">
+              Active sessions and revocation work through Supabase, but protected document retrieval (
+              <code className="font-mono text-amber-100">getAuthorizedDocument</code>) is not yet connected
+              to Supabase Storage in this build. Opening documents directly works in Offline Mode only.
+            </p>
+          </div>
+        </div>
+      )}
 
       {successMsg && (
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-4 text-xs text-emerald-300 flex items-center justify-between">
@@ -86,20 +118,24 @@ export function ActiveSessions() {
         </div>
       )}
 
-      {error && (
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-300 flex items-center justify-between">
+      {(error || loadError) && (
+        <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-300 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 text-red-400" />
-            <span>{error}</span>
+            <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{error || loadError}</span>
           </div>
-          <button onClick={() => setError('')} className="text-red-400 font-bold">✕</button>
+          {error && (
+            <button onClick={() => setError('')} className="text-red-400 font-bold">✕</button>
+          )}
         </div>
       )}
 
       {/* Session Cards Grid */}
       {loading ? (
         <div className="py-12 text-center text-xs text-slate-500">
-          Syncing session leases with PostgreSQL database...
+          {isConfigured
+            ? 'Loading session leases from Supabase...'
+            : 'Loading session leases from local storage...'}
         </div>
       ) : activeSessions.length === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-12 text-center">

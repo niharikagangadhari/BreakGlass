@@ -6,19 +6,12 @@ import {
   FileText,
   X,
   Lock,
-  AlertTriangle
+  AlertTriangle,
 } from 'lucide-react';
-
 import { emergencyAccessService } from '../services/emergencyAccess';
-
-
-// ---------------------------------------------------------
-// Local helper functions
-// ---------------------------------------------------------
 
 const formatDateTime = (date) => {
   if (!date) return '—';
-
   try {
     return new Date(date).toLocaleString();
   } catch {
@@ -26,62 +19,32 @@ const formatDateTime = (date) => {
   }
 };
 
-
 const getRemainingSeconds = (expiresAt) => {
   if (!expiresAt) return 0;
-
   const expirationTime = new Date(expiresAt).getTime();
-
-  if (Number.isNaN(expirationTime)) {
-    return 0;
-  }
-
-  const remaining = Math.floor(
-    (expirationTime - Date.now()) / 1000
-  );
-
-  return Math.max(0, remaining);
+  if (Number.isNaN(expirationTime)) return 0;
+  return Math.max(0, Math.floor((expirationTime - Date.now()) / 1000));
 };
 
+const formatRemainingTime = (seconds) => {
+  if (seconds <= 0) return '00:00';
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
+};
 
-// ---------------------------------------------------------
-// Session Card
-// ---------------------------------------------------------
-
-export default function SessionCard({
-  session,
-  onRevoke,
-  canRevoke = true
-}) {
-  const [secondsLeft, setSecondsLeft] = useState(
-    getRemainingSeconds(session.expires_at)
-  );
-
+export function SessionCard({ session, onRevoke, canRevoke = true }) {
+  const [secondsLeft, setSecondsLeft] = useState(getRemainingSeconds(session.expires_at));
   const [openingDocument, setOpeningDocument] = useState(false);
   const [documentData, setDocumentData] = useState(null);
   const [documentError, setDocumentError] = useState('');
   const [documentLocked, setDocumentLocked] = useState(false);
 
-
-  // -------------------------------------------------------
   // Countdown + automatic expiration lock
-  // -------------------------------------------------------
-
   useEffect(() => {
     const updateCountdown = () => {
-      const remaining = getRemainingSeconds(
-        session.expires_at
-      );
-
+      const remaining = getRemainingSeconds(session.expires_at);
       setSecondsLeft(remaining);
-
-      /*
-       * When the session expires:
-       *
-       * 1. Remove the document from memory
-       * 2. Lock the document viewer
-       * 3. Stop any loading state
-       */
       if (remaining <= 0) {
         setDocumentData(null);
         setDocumentLocked(true);
@@ -90,100 +53,36 @@ export default function SessionCard({
     };
 
     updateCountdown();
-
-    const interval = setInterval(
-      updateCountdown,
-      1000
-    );
-
-    return () => {
-      clearInterval(interval);
-    };
+    const interval = setInterval(updateCountdown, 1000);
+    return () => clearInterval(interval);
   }, [session.expires_at]);
 
-
-  // -------------------------------------------------------
-  // Additional protection:
-  // Check whether the document is still valid while open.
-  // -------------------------------------------------------
-
+  // Re-check expiration continuously while document modal is open
   useEffect(() => {
-    if (!documentData) {
-      return;
-    }
+    if (!documentData) return;
 
     const checkDocumentExpiration = () => {
-      const remaining = getRemainingSeconds(
-        session.expires_at
-      );
-
-      if (remaining <= 0) {
+      if (getRemainingSeconds(session.expires_at) <= 0) {
         setDocumentData(null);
         setDocumentLocked(true);
-        setDocumentError(
-          'Emergency document access has expired.'
-        );
+        setDocumentError('Emergency document access has expired.');
       }
     };
 
-    const interval = setInterval(
-      checkDocumentExpiration,
-      1000
-    );
-
-    return () => {
-      clearInterval(interval);
-    };
+    const interval = setInterval(checkDocumentExpiration, 1000);
+    return () => clearInterval(interval);
   }, [documentData, session.expires_at]);
 
-
-  // -------------------------------------------------------
-  // Time formatting
-  // -------------------------------------------------------
-
-  const formatRemainingTime = (seconds) => {
-    if (seconds <= 0) {
-      return '00:00';
-    }
-
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = seconds % 60;
-
-    return `${String(minutes).padStart(2, '0')}:${String(
-      remainingSeconds
-    ).padStart(2, '0')}`;
-  };
-
-
   const isExpired = secondsLeft <= 0;
-
-  const sensitivity =
-    session.sensitivity_level ||
-    session.resource_sensitivity ||
-    'Protected';
-
-  const isCritical =
-    sensitivity.toLowerCase() === 'critical';
-
-  const isExpiringSoon =
-    secondsLeft > 0 && secondsLeft <= 60;
-
-
-  // -------------------------------------------------------
-  // Open protected document
-  // -------------------------------------------------------
+  const sensitivity = session.sensitivity_level || session.resource_sensitivity || 'Protected';
+  const isCritical = sensitivity.toLowerCase() === 'critical';
+  const isExpiringSoon = secondsLeft > 0 && secondsLeft <= 60;
 
   const handleOpenDocument = async () => {
-
-    // Frontend expiration check
     if (isExpired || documentLocked) {
-      setDocumentError(
-        'Emergency document access has expired.'
-      );
-
+      setDocumentError('Emergency document access has expired.');
       setDocumentLocked(true);
       setDocumentData(null);
-
       return;
     }
 
@@ -191,677 +90,360 @@ export default function SessionCard({
     setDocumentError('');
 
     try {
-
-      /*
-       * IMPORTANT:
-       *
-       * The service performs the actual authorization
-       * check using the request ID and expires_at.
-       *
-       * The frontend countdown is NOT trusted as the
-       * security mechanism.
-       */
-      const result =
-        await emergencyAccessService.getAuthorizedDocument(
-          session.id
-        );
-
-
-      // Make sure the service returned a valid request
+      const result = await emergencyAccessService.getAuthorizedDocument(session.id);
       if (!result?.request) {
-        throw new Error(
-          'Unable to verify emergency access.'
-        );
+        throw new Error('Unable to verify emergency access.');
       }
-
-
-      // Check expiration again after authorization
-      if (
-        !result.request.expires_at ||
-        new Date(result.request.expires_at) <= new Date()
-      ) {
+      if (!result.request.expires_at || new Date(result.request.expires_at) <= new Date()) {
         setDocumentData(null);
         setDocumentLocked(true);
-
-        setDocumentError(
-          'Emergency document access has expired.'
-        );
-
+        setDocumentError('Emergency document access has expired.');
         return;
       }
-
-
-      // Document is authorized
       setDocumentData(result);
       setDocumentLocked(false);
       setDocumentError('');
-
     } catch (error) {
-
-      console.error(
-        'Unable to open protected document:',
-        error
-      );
-
+      console.error('Unable to open protected document:', error);
       setDocumentData(null);
-
-      const message =
-        error?.message ||
-        'Unable to open the protected document.';
-
+      const message = error?.message || 'Unable to open the protected document.';
       setDocumentError(message);
 
-      /*
-       * If the service says the access has expired,
-       * permanently lock the document for this session.
-       */
       if (
         message.toLowerCase().includes('expired') ||
         message.toLowerCase().includes('not available')
       ) {
         setDocumentLocked(true);
       }
-
     } finally {
       setOpeningDocument(false);
     }
   };
 
-
-  // -------------------------------------------------------
-  // Close document
-  // -------------------------------------------------------
-
-  const handleCloseDocument = () => {
-    setDocumentData(null);
-    setDocumentError('');
-  };
-
-
-  // -------------------------------------------------------
-  // Close expired lock screen
-  // -------------------------------------------------------
-
-  const handleCloseExpiredLock = () => {
-    setDocumentLocked(false);
-    setDocumentError('');
-  };
-
-
-  // -------------------------------------------------------
-  // Render
-  // -------------------------------------------------------
-
   return (
     <>
-      {/* ===================================================
-          SESSION CARD
-          =================================================== */}
-
       <div
-        className={`rounded-xl border p-5 transition-all ${isExpired
-          ? 'border-slate-300 bg-slate-100'
-          : isCritical
-            ? 'border-red-300 bg-red-50'
-            : 'border-slate-200 bg-white'
-          }`}
+        className={`rounded-2xl border p-5 shadow-sm transition-colors ${
+          isExpired
+            ? 'border-slate-800 bg-slate-900/40'
+            : isCritical
+              ? 'border-red-500/40 bg-[#0B132B]'
+              : 'border-emerald-500/30 bg-[#0B132B]'
+        }`}
       >
-
-        {/* -------------------------------------------------
-            Header
-            ------------------------------------------------- */}
-
-        <div className="flex items-start justify-between gap-4">
-
-          <div className="flex items-start gap-3">
-
+        {/* Header */}
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800/80 pb-4">
+          <div className="flex items-start gap-3 min-w-0">
             <div
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${isExpired
-                ? 'bg-slate-200'
-                : isCritical
-                  ? 'bg-red-100'
-                  : 'bg-slate-100'
-                }`}
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                isExpired
+                  ? 'border-slate-700 bg-slate-800/80 text-slate-400'
+                  : isCritical
+                    ? 'border-red-500/40 bg-red-600/15 text-red-400'
+                    : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+              }`}
             >
-
-              {isExpired ? (
-                <Lock
-                  size={20}
-                  className="text-slate-500"
-                />
-              ) : (
-                <Shield
-                  size={20}
-                  className={
-                    isCritical
-                      ? 'text-red-600'
-                      : 'text-slate-600'
-                  }
-                />
-              )}
-
+              {isExpired ? <Lock className="h-5 w-5" /> : <Shield className="h-5 w-5" />}
             </div>
 
-
-            <div>
-
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-
-                <h3 className="font-semibold text-slate-900">
-                  {isExpired
-                    ? 'EXPIRED BREAK-GLASS SESSION'
-                    : 'ACTIVE BREAK-GLASS SESSION'}
-                </h3>
-
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {isExpired ? 'Expired Break-Glass Session' : 'Active Break-Glass Session'}
+                </span>
 
                 {!isExpired && (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${isCritical
-                      ? 'bg-red-100 text-red-700'
-                      : 'bg-green-100 text-green-700'
-                      }`}
+                    className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                      isCritical
+                        ? 'border-red-500/30 bg-red-500/10 text-red-300'
+                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    }`}
                   >
                     {sensitivity}
                   </span>
                 )}
-
               </div>
 
-
-              <p className="mt-1 text-sm text-slate-600">
-                {session.resource_name ||
-                  'Protected Document'}
-              </p>
-
+              <h3 className="mt-1 truncate text-base font-bold text-white">
+                {session.resource_name || 'Protected Document'}
+              </h3>
             </div>
-
           </div>
 
-
-          {/* -------------------------------------------------
-              Countdown
-              ------------------------------------------------- */}
-
+          {/* Countdown */}
           <div
-            className={`shrink-0 rounded-lg px-4 py-2 text-center ${isExpired
-              ? 'bg-slate-200'
-              : isExpiringSoon
-                ? 'bg-red-100'
-                : 'bg-slate-100'
-              }`}
+            className={`shrink-0 rounded-xl border px-3.5 py-2 text-center ${
+              isExpired
+                ? 'border-slate-700 bg-slate-900 text-slate-400'
+                : isExpiringSoon
+                  ? 'border-red-500/40 bg-red-950/40 text-red-300'
+                  : 'border-emerald-500/30 bg-emerald-950/20 text-emerald-300'
+            }`}
           >
-
-            <div className="flex items-center justify-center gap-1">
-
-              <Clock size={14} />
-
-              <span
-                className={`font-mono text-lg font-bold ${isExpired
-                  ? 'text-slate-500'
-                  : isExpiringSoon
-                    ? 'text-red-700'
-                    : 'text-slate-800'
-                  }`}
-              >
+            <div className="flex items-center justify-center gap-1.5">
+              <Clock className="h-3.5 w-3.5" />
+              <span className="font-mono text-lg font-extrabold tracking-tight">
                 {formatRemainingTime(secondsLeft)}
               </span>
-
             </div>
-
-
-            <span className="text-xs text-slate-500">
-              {isExpired
-                ? 'Expired'
-                : 'Time remaining'}
+            <span className="block text-[10px] uppercase tracking-wider opacity-75">
+              {isExpired ? 'Expired' : 'Remaining'}
             </span>
-
           </div>
-
         </div>
 
-
-        {/* -------------------------------------------------
-            Session metadata
-            ------------------------------------------------- */}
-
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-
-          <div className="flex items-center gap-2 text-sm text-slate-600">
-
-            <User size={15} />
-
-            <span>
-              <strong>User:</strong>{' '}
-              {session.user_email ||
-                session.user_name ||
-                'Unknown'}
+        {/* Metadata */}
+        <div className="mt-4 grid gap-2.5 text-xs text-slate-300 sm:grid-cols-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <User className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            <span className="truncate">
+              <span className="text-slate-500">User:</span>{' '}
+              <span className="font-medium text-slate-200">
+                {session.user_email || session.user_name || 'Unknown'}
+              </span>
             </span>
-
           </div>
 
-
-          <div className="flex items-center gap-2 text-sm text-slate-600">
-
-            <Clock size={15} />
-
-            <span>
-              <strong>Requested:</strong>{' '}
-              {session.created_at
-                ? formatDateTime(session.created_at)
-                : '—'}
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            <span className="truncate">
+              <span className="text-slate-500">Requested:</span>{' '}
+              <span className="font-mono text-slate-300">
+                {session.requested_at || session.created_at
+                  ? formatDateTime(session.requested_at || session.created_at)
+                  : '—'}
+              </span>
             </span>
-
           </div>
 
-
-          <div className="flex items-center gap-2 text-sm text-slate-600">
-
-            <Shield size={15} />
-
-            <span>
-              <strong>Approved:</strong>{' '}
-              {session.approved_at
-                ? formatDateTime(session.approved_at)
-                : '—'}
+          <div className="flex items-center gap-2 min-w-0">
+            <Shield className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            <span className="truncate">
+              <span className="text-slate-500">Approved:</span>{' '}
+              <span className="font-mono text-slate-300">
+                {session.approved_at ? formatDateTime(session.approved_at) : '—'}
+              </span>
             </span>
-
           </div>
 
-
-          <div className="flex items-center gap-2 text-sm text-slate-600">
-
-            <Clock size={15} />
-
-            <span>
-              <strong>Expires:</strong>{' '}
-              {session.expires_at
-                ? formatDateTime(session.expires_at)
-                : '—'}
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            <span className="truncate">
+              <span className="text-slate-500">Expires:</span>{' '}
+              <span className="font-mono text-amber-300">
+                {session.expires_at ? formatDateTime(session.expires_at) : '—'}
+              </span>
             </span>
-
           </div>
-
         </div>
 
-
-        {/* -------------------------------------------------
-            Justification
-            ------------------------------------------------- */}
-
+        {/* Justification */}
         {session.justification && (
-          <div className="mt-4 rounded-lg bg-slate-50 p-3">
-
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Justification
+          <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Operational Justification
             </p>
-
-            <p className="mt-1 text-sm text-slate-700">
-              {session.justification}
+            <p className="mt-1 text-xs leading-relaxed text-slate-300 italic">
+              "{session.justification}"
             </p>
-
           </div>
         )}
 
-
-        {/* -------------------------------------------------
-            Expiring warning
-            ------------------------------------------------- */}
-
+        {/* Expiring Soon Warning */}
         {isExpiringSoon && !isExpired && (
-          <div className="mt-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-
-            <AlertTriangle size={17} />
-
-            <span>
-              This emergency access session is about
-              to expire.
-            </span>
-
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-950/20 p-3 text-xs text-amber-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>This emergency access session expires in under a minute.</span>
           </div>
         )}
 
-
-        {/* -------------------------------------------------
-            Expired message
-            ------------------------------------------------- */}
-
+        {/* Expired Notice */}
         {isExpired && (
-          <div className="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-
-            <Lock size={17} />
-
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-400">
+            <Lock className="h-4 w-4 shrink-0 text-slate-500" />
             <span>
-              This emergency access session has expired.
-              The protected document is no longer
-              accessible.
+              This emergency access session has expired. The protected document is locked.
             </span>
-
           </div>
         )}
 
-
-        {/* -------------------------------------------------
-            Document error
-            ------------------------------------------------- */}
-
+        {/* Document Error */}
         {documentError && !documentLocked && (
-          <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-
-            <AlertTriangle
-              size={17}
-              className="mt-0.5 shrink-0"
-            />
-
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
             <span>{documentError}</span>
-
           </div>
         )}
 
-
-        {/* -------------------------------------------------
-            Action buttons
-            ------------------------------------------------- */}
-
-        <div className="mt-5 flex flex-wrap gap-3">
-
-          {/* Open Document */}
-
+        {/* Actions */}
+        <div className="mt-5 flex flex-wrap gap-3 border-t border-slate-800/80 pt-4">
           <button
             type="button"
             onClick={handleOpenDocument}
-            disabled={
-              openingDocument ||
-              isExpired ||
-              documentLocked
-            }
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${openingDocument ||
-              isExpired ||
-              documentLocked
-              ? 'cursor-not-allowed bg-slate-200 text-slate-500'
-              : 'bg-slate-900 text-white hover:bg-slate-800'
-              }`}
+            disabled={openingDocument || isExpired || documentLocked}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+              openingDocument || isExpired || documentLocked
+                ? 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
+                : 'border border-emerald-500/40 bg-emerald-600 text-white hover:bg-emerald-500'
+            }`}
           >
-
             {documentLocked || isExpired ? (
               <>
-                <Lock size={16} />
-
-                DOCUMENT LOCKED
+                <Lock className="h-3.5 w-3.5" />
+                <span>DOCUMENT LOCKED</span>
               </>
             ) : (
               <>
-                <FileText size={16} />
-
-                {openingDocument
-                  ? 'OPENING...'
-                  : 'OPEN DOCUMENT'}
+                <FileText className="h-3.5 w-3.5" />
+                <span>{openingDocument ? 'OPENING...' : 'OPEN DOCUMENT'}</span>
               </>
             )}
-
           </button>
 
-
-          {/* Revoke */}
-
-          {canRevoke && !isExpired && (
+          {canRevoke && !isExpired && onRevoke && (
             <button
               type="button"
-              onClick={onRevoke}
-              className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50"
+              onClick={() => onRevoke(session)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-800/60 bg-red-950/30 px-4 py-2 text-xs font-semibold text-red-300 transition-colors hover:bg-red-900/40 hover:text-white"
             >
-
-              <X size={16} />
-
-              Revoke Access
-
+              <X className="h-3.5 w-3.5" />
+              <span>Revoke Access</span>
             </button>
           )}
-
         </div>
-
       </div>
 
-
-      {/* ===================================================
-          PROTECTED DOCUMENT MODAL
-          =================================================== */}
-
-      {documentData &&
-        !documentLocked &&
-        !isExpired && (
-
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-
-            <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
-
-              {/* ------------------------------------------------
-                Modal Header
-                ------------------------------------------------ */}
-
-              <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-
-                <div className="flex items-center gap-3">
-
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-100">
-
-                    <Shield
-                      size={19}
-                      className="text-red-600"
-                    />
-
-                  </div>
-
-
-                  <div>
-
-                    <h2 className="font-semibold text-slate-900">
-                      {documentData.resource?.name ||
-                        session.resource_name ||
-                        'Protected Document'}
-                    </h2>
-
-                    <p className="text-xs text-red-600">
-                      CONFIDENTIAL • TEMPORARY EMERGENCY
-                      ACCESS
-                    </p>
-
-                  </div>
-
+      {/* Protected Document Modal */}
+      {documentData && !documentLocked && !isExpired && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0B132B] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-red-500/30 bg-red-600/15 text-red-400">
+                  <Shield className="h-4 w-4" />
                 </div>
-
-
-                <button
-                  type="button"
-                  onClick={handleCloseDocument}
-                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                  aria-label="Close document"
-                >
-                  <X size={20} />
-                </button>
-
+                <div className="min-w-0">
+                  <h2 className="truncate text-sm font-bold text-white">
+                    {documentData.resource?.name || session.resource_name || 'Protected Document'}
+                  </h2>
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-red-400">
+                    Confidential • Temporary Emergency Access
+                  </p>
+                </div>
               </div>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setDocumentData(null);
+                  setDocumentError('');
+                }}
+                className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+                aria-label="Close document"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
 
-              {/* ------------------------------------------------
-                Modal Content
-                ------------------------------------------------ */}
-
-              <div className="flex-1 overflow-y-auto p-6">
-
-                {/* Security information */}
-
-                <div className="mb-5 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
-
-                  <div>
-
-                    <p className="text-xs font-semibold uppercase text-slate-500">
-                      Incident
-                    </p>
-
-                    <p className="mt-1 text-sm font-medium text-slate-800">
-                      {documentData.request?.incident_name ||
-                        session.incident_name ||
-                        '—'}
-                    </p>
-
-                  </div>
-
-
-                  <div>
-
-                    <p className="text-xs font-semibold uppercase text-slate-500">
-                      Approved
-                    </p>
-
-                    <p className="mt-1 text-sm font-medium text-slate-800">
-                      {documentData.request?.approved_at
-                        ? formatDateTime(
-                          documentData.request.approved_at
-                        )
-                        : '—'}
-                    </p>
-
-                  </div>
-
-
-                  <div>
-
-                    <p className="text-xs font-semibold uppercase text-slate-500">
-                      Expires
-                    </p>
-
-                    <p className="mt-1 text-sm font-medium text-red-700">
-                      {documentData.request?.expires_at
-                        ? formatDateTime(
-                          documentData.request.expires_at
-                        )
-                        : '—'}
-                    </p>
-
-                  </div>
-
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              <div className="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs sm:grid-cols-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Incident
+                  </p>
+                  <p className="mt-1 font-semibold text-white">
+                    {documentData.request?.incident_name || session.incident_name || '—'}
+                  </p>
                 </div>
-
-
-                {/* Document content */}
-
-                <div className="rounded-lg border border-slate-200 bg-white">
-
-                  <div className="border-b border-slate-200 px-5 py-3">
-
-                    <div className="flex items-center gap-2">
-
-                      <FileText size={17} />
-
-                      <span className="text-sm font-semibold text-slate-800">
-                        Protected Document Content
-                      </span>
-
-                    </div>
-
-                  </div>
-
-
-                  <div className="whitespace-pre-wrap p-6 font-mono text-sm leading-7 text-slate-800">
-
-                    {documentData.resource?.document_content ||
-                      'No document content available.'}
-
-                  </div>
-
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Approved
+                  </p>
+                  <p className="mt-1 font-mono text-slate-200">
+                    {documentData.request?.approved_at
+                      ? formatDateTime(documentData.request.approved_at)
+                      : '—'}
+                  </p>
                 </div>
-
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Expires
+                  </p>
+                  <p className="mt-1 font-mono font-semibold text-amber-300">
+                    {documentData.request?.expires_at
+                      ? formatDateTime(documentData.request.expires_at)
+                      : '—'}
+                  </p>
+                </div>
               </div>
 
-
-              {/* ------------------------------------------------
-                Modal Footer
-                ------------------------------------------------ */}
-
-              <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-4">
-
-                <div className="flex items-center gap-2 text-xs text-slate-500">
-
-                  <Lock size={14} />
-
-                  <span>
-                    Access is temporary and automatically
-                    expires.
+              <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+                <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+                    <FileText className="h-4 w-4 text-slate-400" />
+                    <span>Protected Document Content</span>
+                  </div>
+                  <span className="font-mono text-[10px] font-bold text-emerald-400">
+                    {formatRemainingTime(secondsLeft)} LEFT
                   </span>
-
                 </div>
-
-
-                <button
-                  type="button"
-                  onClick={handleCloseDocument}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-                >
-                  Close Document
-                </button>
-
+                <div className="whitespace-pre-wrap p-6 font-mono text-xs leading-7 text-slate-200 sm:text-sm">
+                  {documentData.resource?.document_content || 'No document content available.'}
+                </div>
               </div>
-
             </div>
 
+            <div className="flex items-center justify-between gap-4 border-t border-slate-800 bg-[#070C1E] px-6 py-4">
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <Lock className="h-3.5 w-3.5 text-slate-500" />
+                <span>Access is temporary and automatically locks on expiry.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDocumentData(null);
+                  setDocumentError('');
+                }}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-slate-700"
+              >
+                Close Document
+              </button>
+            </div>
           </div>
-        )}
-
-
-      {/* ===================================================
-          EXPIRED DOCUMENT LOCK
-          =================================================== */}
-
-      {documentLocked && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-
-          <div className="w-full max-w-md rounded-xl bg-white p-6 text-center shadow-2xl">
-
-            {/* Lock icon */}
-
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-100">
-
-              <Lock
-                size={26}
-                className="text-red-600"
-              />
-
-            </div>
-
-
-            <h2 className="mt-4 text-xl font-bold text-slate-900">
-              Document Access Expired
-            </h2>
-
-
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              The emergency access session has expired.
-              This protected document is no longer
-              available through this session.
-            </p>
-
-
-            <div className="mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-
-              Access authorization is no longer valid.
-
-            </div>
-
-
-            <button
-              type="button"
-              onClick={handleCloseExpiredLock}
-              className="mt-5 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
-            >
-              Close
-            </button>
-
-          </div>
-
         </div>
       )}
 
+      {/* Expired Lock Modal */}
+      {documentLocked && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0B132B] p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-red-500/30 bg-red-500/10 text-red-400">
+              <Lock className="h-6 w-6" />
+            </div>
+            <h2 className="mt-4 text-lg font-bold text-white">Document Access Expired</h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-400">
+              The emergency access session has expired. This protected document is no longer
+              accessible through this session.
+            </p>
+            <div className="mt-4 rounded-xl border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
+              Access authorization is no longer valid.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDocumentLocked(false);
+                setDocumentError('');
+              }}
+              className="mt-5 rounded-lg border border-slate-700 bg-slate-800 px-5 py-2 text-xs font-bold text-white transition-colors hover:bg-slate-700"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
-export { SessionCard };
+
+export default SessionCard;

@@ -4,6 +4,11 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  server: {
+    host: '0.0.0.0',
+    port: 3000,
+    allowedHosts: true,
+  },
   plugins: [
     react(),
     VitePWA({
@@ -12,11 +17,9 @@ export default defineConfig({
       injectRegister: null,
       registerType: 'prompt',
 
-      includeAssets: [
-        'offline.html',
-        'icons/favicon-64.png',
-        'icons/apple-touch-icon.png',
-      ],
+      // Assets in public/ matching workbox.globPatterns are precached automatically.
+      includeAssets: [],
+      includeManifestIcons: false,
 
       manifest: {
         id: '/',
@@ -33,19 +36,19 @@ export default defineConfig({
         categories: ['productivity', 'security', 'utilities'],
         icons: [
           {
-            src: 'icons/pwa-192x192.png',
+            src: '/pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: 'icons/pwa-512x512.png',
+            src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: 'icons/pwa-maskable-512x512.png',
+            src: '/pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -57,7 +60,7 @@ export default defineConfig({
         // Precache every build artifact. Vite content-hashes filenames, so this
         // list is regenerated on each build — this is the bit the old
         // hand-written FILES_TO_CACHE array could never get right.
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest,woff,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
 
         // SPA: any navigation while offline is served from the cached shell,
         // so deep links like /admin/requests keep working.
@@ -71,20 +74,8 @@ export default defineConfig({
         // Don't let a big precache silently fail.
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
 
-        runtimeCaching: [
-          {
-            // Supabase (and any other API) — network first, short timeout, so an
-            // offline device falls through to cache instead of hanging.
-            urlPattern: ({ url }) => url.origin.endsWith('.supabase.co'),
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'bg-api',
-              networkTimeoutSeconds: 5,
-              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
+        // Intentionally omit runtimeCaching for Supabase/API endpoints so private
+        // responses and sensitive user data are never persisted in shared Cache Storage.
       },
 
       devOptions: {

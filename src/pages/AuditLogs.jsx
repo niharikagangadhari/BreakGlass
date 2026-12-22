@@ -4,6 +4,7 @@ import { auditService } from '../services/audit';
 import { emergencyAccessService } from '../services/emergencyAccess';
 import { formatAuditDate } from '../utils/formatDate';
 import { isOperatorOrAdmin } from '../utils/permissions';
+import { isConfigured } from '../services/supabase';
 import { 
   ScrollText, 
   Search, 
@@ -107,6 +108,12 @@ export function AuditLogs() {
             EXPIRED
           </span>
         );
+      case 'PROTECTED_DOCUMENT_ACCESSED':
+        return (
+          <span className="inline-flex items-center gap-1 rounded bg-blue-500/10 px-2 py-0.5 text-xs font-mono font-semibold text-blue-300 border border-blue-500/30">
+            DOC ACCESSED
+          </span>
+        );
       default:
         return (
           <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs font-mono font-semibold text-slate-300 border border-slate-700">
@@ -128,17 +135,33 @@ export function AuditLogs() {
             </span>
           </div>
           <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-            Immutable Audit Trail
+            Audit Trail
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-400">
-            Cryptographically sealed record of all access requests, authorizations, revocations, and system expirations.
+            {isConfigured
+              ? 'Recorded trail of access requests, authorizations, revocations, document access, and expirations.'
+              : 'Local browser record of access requests, authorizations, revocations, document access, and expirations.'}
           </p>
         </div>
 
         <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-3.5 py-1.5 text-xs text-slate-400 font-mono">
-          Scope: <span className="font-bold text-white">{isOperatorOrAdmin(role) ? 'Enterprise Global' : 'Account Confined (RLS)'}</span>
+          Scope:{' '}
+          <span className="font-bold text-white">
+            {isOperatorOrAdmin(role)
+              ? 'All Records'
+              : isConfigured
+                ? 'Account Confined (RLS)'
+                : 'Account Confined (Local)'}
+          </span>
         </div>
       </div>
+
+      {/* Error Banner */}
+      {error && (
+        <div className="rounded-xl border border-red-500/40 bg-red-950/20 p-4 text-xs text-red-300">
+          <span className="font-bold text-red-200">Unable to load audit logs:</span> {error}
+        </div>
+      )}
 
       {/* Filter Toolbar */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
@@ -167,6 +190,7 @@ export function AuditLogs() {
             <option value="EMERGENCY_ACCESS_REJECTED">EMERGENCY_ACCESS_REJECTED</option>
             <option value="EMERGENCY_ACCESS_REVOKED">EMERGENCY_ACCESS_REVOKED</option>
             <option value="EMERGENCY_ACCESS_EXPIRED">EMERGENCY_ACCESS_EXPIRED</option>
+            <option value="PROTECTED_DOCUMENT_ACCESSED">PROTECTED_DOCUMENT_ACCESSED</option>
           </select>
 
           {/* Resource Filter */}

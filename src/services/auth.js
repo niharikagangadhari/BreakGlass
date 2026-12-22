@@ -1,5 +1,6 @@
 import { supabase, isConfigured } from './supabase.js';
 import { getOfflineDB, saveOfflineDB } from './mockData.js';
+import { formatOnlineError } from '../utils/networkError.js';
 
 const CURRENT_USER_KEY = 'breakglass_current_session';
 
@@ -9,15 +10,19 @@ export const authService = {
    */
   async login(email, password) {
     if (isConfigured) {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password: password,
-      });
-      if (error) throw error;
+      try {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password: password,
+        });
+        if (error) throw error;
 
-      // Fetch profile
-      const profile = await this.getProfile(data.user.id);
-      return { user: data.user, profile, session: data.session };
+        // Fetch profile
+        const profile = await this.getProfile(data.user.id);
+        return { user: data.user, profile, session: data.session };
+      } catch (err) {
+        throw formatOnlineError(err, 'sign in');
+      }
     } else {
       // Offline mock authentication
       const db = getOfflineDB();
@@ -37,7 +42,14 @@ export const authService = {
         created_at: user.created_at,
       };
 
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(sessionUser));
+      try {
+        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(sessionUser));
+      } catch (err) {
+        if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+          throw new Error('Browser storage is full — unable to save your offline session.');
+        }
+        throw new Error('Browser storage is unavailable — enable storage to sign in offline.');
+      }
       return {
         user: sessionUser,
         profile: {
@@ -56,18 +68,22 @@ export const authService = {
    */
   async register(email, password, fullName) {
     if (isConfigured) {
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            full_name: fullName.trim(),
-            role: 'user', // Default role is always user
+      try {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              role: 'user', // Default role is always user
+            },
           },
-        },
-      });
-      if (error) throw error;
-      return data;
+        });
+        if (error) throw error;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'register a new account');
+      }
     } else {
       const db = getOfflineDB();
       const existing = db.users.find(
@@ -98,25 +114,29 @@ export const authService = {
    */
   async getProfile(userId) {
     if (isConfigured) {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .single();
 
-      if (error) {
-        // Fallback: try to construct minimal profile if trigger was delayed
-        const { data: userData } = await supabase.auth.getUser();
-        if (userData?.user) {
-          return {
-            id: userId,
-            full_name: userData.user.user_metadata?.full_name || userData.user.email?.split('@')[0],
-            role: userData.user.user_metadata?.role || 'user',
-          };
+        if (error) {
+          // Fallback: try to construct minimal profile if trigger was delayed
+          const { data: userData } = await supabase.auth.getUser();
+          if (userData?.user) {
+            return {
+              id: userId,
+              full_name: userData.user.user_metadata?.full_name || userData.user.email?.split('@')[0],
+              role: userData.user.user_metadata?.role || 'user',
+            };
+          }
+          throw error;
         }
-        throw error;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'load your profile');
       }
-      return data;
     } else {
       const db = getOfflineDB();
       const user = db.users.find((u) => u.id === userId);
@@ -154,7 +174,12 @@ export const authService = {
         };
       }
     } else {
-      const raw = localStorage.getItem(CURRENT_USER_KEY);
+      let raw = null;
+      try {
+        raw = localStorage.getItem(CURRENT_USER_KEY);
+      } catch {
+        return null;
+      }
       if (!raw) return null;
       try {
         const user = JSON.parse(raw);
@@ -181,9 +206,17 @@ export const authService = {
    */
   async logout() {
     if (isConfigured) {
-      await supabase.auth.signOut();
+      try {
+        await supabase.auth.signOut();
+      } catch (err) {
+        throw formatOnlineError(err, 'sign out from the remote session');
+      }
     } else {
-      localStorage.removeItem(CURRENT_USER_KEY);
+      try {
+        localStorage.removeItem(CURRENT_USER_KEY);
+      } catch {
+        // Ignore storage removal errors on sign-out.
+      }
     }
   }
 };

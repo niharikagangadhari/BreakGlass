@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { ShieldAlert, Lock, Mail, ArrowRight, ShieldCheck, AlertCircle, KeyRound, UserCheck } from 'lucide-react';
+import { ShieldAlert, Lock, Mail, ArrowRight, ArrowLeft, ShieldCheck, AlertCircle, KeyRound, UserCheck } from 'lucide-react';
 import { isConfigured } from '../services/supabase';
 
 export function Login() {
@@ -65,6 +65,16 @@ export function Login() {
       <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md z-10 px-4">
+        <div className="mb-6 flex justify-center">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition-colors hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to Overview</span>
+          </Link>
+        </div>
+
         {/* Enterprise Shield Logo */}
         <div className="flex justify-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-red-600 to-rose-800 text-white shadow-xl shadow-red-950/60 border border-red-500/40">
@@ -79,10 +89,19 @@ export function Login() {
           Emergency Access Management System
         </p>
 
-        {!isConfigured && (
-          <div className="mt-4 rounded-lg border border-blue-900/50 bg-blue-950/30 p-3 text-center text-xs text-blue-300">
-            <span className="font-semibold text-blue-200">Offline Simulation Active:</span> Pre-seeded with 
-            Normal User, Security Operator, and Admin test accounts below.
+        {isConfigured ? (
+          <div className="mt-4 rounded-lg border border-blue-900/50 bg-blue-950/30 p-3 text-center text-xs text-blue-200">
+            <span className="font-semibold text-blue-100">Online Mode · Supabase:</span>{' '}
+            Sign in with your configured Supabase account. Offline demo accounts are disabled in this mode, and failed server calls never fall back to local storage.
+          </div>
+        ) : (
+          <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-xs leading-relaxed text-amber-200">
+            <p className="font-semibold text-amber-100 text-center">
+              Offline Mode · Stored on this device only
+            </p>
+            <p className="mt-1 text-center text-[11px] text-amber-200/85">
+              Uses unencrypted local browser storage for prototyping. Requests and approvals are not visible to other disconnected devices and do not auto-sync when you reconnect.
+            </p>
           </div>
         )}
       </div>
@@ -190,59 +209,63 @@ export function Login() {
             </button>
           </div>
 
-          {/* Quick Demo Test Profiles Switcher */}
-          <div className="mt-6 border-t border-slate-800/80 pt-5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 text-center mb-3">
-              Quick Test Accounts
-            </p>
-            <div className="grid grid-cols-1 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickFill('user@breakglass.internal', 'password123')}
-                className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-300 hover:border-slate-700 hover:bg-slate-800/80 transition-all text-left"
-              >
-                <div>
-                  <span className="font-semibold block text-white">Normal User (David Lightman)</span>
-                  <span className="text-[10px] text-slate-400">role: user (cannot approve)</span>
-                </div>
-                <span className="text-[10px] rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300 border border-slate-700">
-                  Select
-                </span>
-              </button>
+          {/* Quick Demo Test Profiles Switcher (Offline Mode only) */}
+          {!isConfigured && (
+            <div className="mt-6 border-t border-slate-800/80 pt-5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 text-center mb-3">
+                Quick Test Accounts (Local Offline Mode)
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill('user@breakglass.internal', 'password123')}
+                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-300 hover:border-slate-700 hover:bg-slate-800/80 transition-all text-left"
+                >
+                  <div>
+                    <span className="font-semibold block text-white">Normal User (David Lightman)</span>
+                    <span className="text-[10px] text-slate-400">role: user (cannot approve)</span>
+                  </div>
+                  <span className="text-[10px] rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300 border border-slate-700">
+                    Select
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleQuickFill('admin@breakglass.internal', 'password123')}
-                className="flex items-center justify-between rounded-lg border border-purple-900/40 bg-purple-950/20 px-3 py-2 text-xs text-purple-200 hover:border-purple-700 hover:bg-purple-900/30 transition-all text-left"
-              >
-                <div>
-                  <span className="font-semibold block text-white">Administrator (Dr. Connor)</span>
-                  <span className="text-[10px] text-purple-300">role: admin (full controls)</span>
-                </div>
-                <span className="text-[10px] rounded bg-purple-900/60 px-1.5 py-0.5 font-mono text-purple-200 border border-purple-700">
-                  Select
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill('admin@breakglass.internal', 'password123')}
+                  className="flex items-center justify-between rounded-lg border border-purple-900/40 bg-purple-950/20 px-3 py-2 text-xs text-purple-200 hover:border-purple-700 hover:bg-purple-900/30 transition-all text-left"
+                >
+                  <div>
+                    <span className="font-semibold block text-white">Administrator (Dr. Connor)</span>
+                    <span className="text-[10px] text-purple-300">role: admin (full controls)</span>
+                  </div>
+                  <span className="text-[10px] rounded bg-purple-900/60 px-1.5 py-0.5 font-mono text-purple-200 border border-purple-700">
+                    Select
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleQuickFill('operator@breakglass.internal', 'password123')}
-                className="flex items-center justify-between rounded-lg border border-blue-900/40 bg-blue-950/20 px-3 py-2 text-xs text-blue-200 hover:border-blue-700 hover:bg-blue-900/30 transition-all text-left"
-              >
-                <div>
-                  <span className="font-semibold block text-white">Security Operator (Alex Vance)</span>
-                  <span className="text-[10px] text-blue-300">role: operator (approve / reject)</span>
-                </div>
-                <span className="text-[10px] rounded bg-blue-900/60 px-1.5 py-0.5 font-mono text-blue-200 border border-blue-700">
-                  Select
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill('operator@breakglass.internal', 'password123')}
+                  className="flex items-center justify-between rounded-lg border border-blue-900/40 bg-blue-950/20 px-3 py-2 text-xs text-blue-200 hover:border-blue-700 hover:bg-blue-900/30 transition-all text-left"
+                >
+                  <div>
+                    <span className="font-semibold block text-white">Security Operator (Alex Vance)</span>
+                    <span className="text-[10px] text-blue-300">role: operator (approve / reject)</span>
+                  </div>
+                  <span className="text-[10px] rounded bg-blue-900/60 px-1.5 py-0.5 font-mono text-blue-200 border border-blue-700">
+                    Select
+                  </span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <p className="mt-4 text-center text-[11px] text-slate-500">
-          All access attempts are cryptographically verified and recorded in the permanent audit trail.
+          {isConfigured
+            ? 'Access actions are recorded by your configured Supabase backend.'
+            : 'Prototype notice: local browser records are unencrypted, not tamper-proof, and not suitable for production industrial emergencies.'}
         </p>
       </div>
     </div>

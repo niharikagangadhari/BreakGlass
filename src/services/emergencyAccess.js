@@ -2,6 +2,7 @@ import { supabase, isConfigured } from './supabase.js';
 import { getOfflineDB, saveOfflineDB } from './mockData.js';
 import { authService } from './auth.js';
 import { calculateRelevance } from './relevanceEngine.js';
+import { formatOnlineError } from '../utils/networkError.js';
 
 const id = (prefix) => `${prefix}-${Math.random().toString(36).substring(2, 9)}`;
 
@@ -22,15 +23,19 @@ function addAudit(db, { actor, action, request, details = {} }) {
 export const emergencyAccessService = {
   async getResources() {
     if (isConfigured) {
-      const { data, error } = await supabase
-        .from('protected_resources')
-        .select('*')
-        .eq('break_glass_enabled', true)
-        .order('sensitivity_level', { ascending: false });
+      try {
+        const { data, error } = await supabase
+          .from('protected_resources')
+          .select('*')
+          .eq('break_glass_enabled', true)
+          .order('sensitivity_level', { ascending: false });
 
-      if (error) throw error;
+        if (error) throw error;
 
-      return data || [];
+        return data || [];
+      } catch (err) {
+        throw formatOnlineError(err, 'load protected documents');
+      }
     }
 
     return getOfflineDB()
@@ -39,14 +44,18 @@ export const emergencyAccessService = {
   },
   async getAllProtectedResources() {
     if (isConfigured) {
-      const { data, error } = await supabase
-        .from('protected_resources')
-        .select('*')
-        .order('created_at', { ascending: false });
+      try {
+        const { data, error } = await supabase
+          .from('protected_resources')
+          .select('*')
+          .order('created_at', { ascending: false });
 
-      if (error) throw error;
+        if (error) throw error;
 
-      return data || [];
+        return data || [];
+      } catch (err) {
+        throw formatOnlineError(err, 'load protected documents');
+      }
     }
 
     const currentUserSession = await authService.getCurrentUser();
@@ -74,22 +83,26 @@ export const emergencyAccessService = {
     }
 
     if (isConfigured) {
-      const { data, error } = await supabase
-        .from('protected_resources')
-        .insert({
-          name: resource.name.trim(),
-          description: resource.description?.trim() || '',
-          sensitivity_level: resource.sensitivity_level || 'high',
-          break_glass_enabled: Boolean(resource.break_glass_enabled),
-          storage_path: resource.storage_path?.trim() || null,
-          document_type: resource.document_type || 'PDF'
-        })
-        .select()
-        .single();
+      try {
+        const { data, error } = await supabase
+          .from('protected_resources')
+          .insert({
+            name: resource.name.trim(),
+            description: resource.description?.trim() || '',
+            sensitivity_level: resource.sensitivity_level || 'high',
+            break_glass_enabled: Boolean(resource.break_glass_enabled),
+            storage_path: resource.storage_path?.trim() || null,
+            document_type: resource.document_type || 'PDF'
+          })
+          .select()
+          .single();
 
-      if (error) throw error;
+        if (error) throw error;
 
-      return data;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'create a protected document');
+      }
     }
 
     const db = getOfflineDB();
@@ -131,23 +144,27 @@ export const emergencyAccessService = {
     }
 
     if (isConfigured) {
-      const { data, error } = await supabase
-        .from('protected_resources')
-        .update({
-          name: updates.name?.trim(),
-          description: updates.description?.trim() || '',
-          sensitivity_level: updates.sensitivity_level || 'high',
-          break_glass_enabled: Boolean(updates.break_glass_enabled),
-          storage_path: updates.storage_path?.trim() || null,
-          document_type: updates.document_type || 'PDF'
-        })
-        .eq('id', resourceId)
-        .select()
-        .single();
+      try {
+        const { data, error } = await supabase
+          .from('protected_resources')
+          .update({
+            name: updates.name?.trim(),
+            description: updates.description?.trim() || '',
+            sensitivity_level: updates.sensitivity_level || 'high',
+            break_glass_enabled: Boolean(updates.break_glass_enabled),
+            storage_path: updates.storage_path?.trim() || null,
+            document_type: updates.document_type || 'PDF'
+          })
+          .eq('id', resourceId)
+          .select()
+          .single();
 
-      if (error) throw error;
+        if (error) throw error;
 
-      return data;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'update the protected document');
+      }
     }
 
     const db = getOfflineDB();
@@ -197,18 +214,22 @@ export const emergencyAccessService = {
     }
 
     if (isConfigured) {
-      const { data, error } = await supabase
-        .from('protected_resources')
-        .update({
-          break_glass_enabled: Boolean(enabled)
-        })
-        .eq('id', resourceId)
-        .select()
-        .single();
+      try {
+        const { data, error } = await supabase
+          .from('protected_resources')
+          .update({
+            break_glass_enabled: Boolean(enabled)
+          })
+          .eq('id', resourceId)
+          .select()
+          .single();
 
-      if (error) throw error;
+        if (error) throw error;
 
-      return data;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'update break-glass eligibility');
+      }
     }
 
     const db = getOfflineDB();
@@ -249,17 +270,21 @@ export const emergencyAccessService = {
     }
 
     if (isConfigured) {
-      const { error } = await supabase
-        .from('protected_resources')
-        .delete()
-        .eq('id', resourceId);
+      try {
+        const { error } = await supabase
+          .from('protected_resources')
+          .delete()
+          .eq('id', resourceId);
 
-      if (error) throw error;
+        if (error) throw error;
 
-      return {
-        success: true,
-        resource_id: resourceId
-      };
+        return {
+          success: true,
+          resource_id: resourceId
+        };
+      } catch (err) {
+        throw formatOnlineError(err, 'delete the protected document');
+      }
     }
 
     const db = getOfflineDB();
@@ -398,17 +423,21 @@ export const emergencyAccessService = {
     await this.expireEmergencyAccess();
 
     if (isConfigured) {
-      const { data, error } = await supabase
-        .from('emergency_requests')
-        .select(`*, protected_resources (id, name, sensitivity_level, description), user_profile:profiles!emergency_requests_user_id_fkey (full_name)`)
-        .order('requested_at', { ascending: false });
-      if (error) throw error;
-      return (data || []).map(r => ({
-        ...r,
-        resource_name: r.protected_resources?.name || 'Unknown Document',
-        sensitivity_level: r.protected_resources?.sensitivity_level || 'high',
-        user_name: r.user_profile?.full_name || 'Authorized User'
-      }));
+      try {
+        const { data, error } = await supabase
+          .from('emergency_requests')
+          .select(`*, protected_resources (id, name, sensitivity_level, description), user_profile:profiles!emergency_requests_user_id_fkey (full_name)`)
+          .order('requested_at', { ascending: false });
+        if (error) throw error;
+        return (data || []).map(r => ({
+          ...r,
+          resource_name: r.protected_resources?.name || 'Unknown Document',
+          sensitivity_level: r.protected_resources?.sensitivity_level || 'high',
+          user_name: r.user_profile?.full_name || 'Authorized User'
+        }));
+      } catch (err) {
+        throw formatOnlineError(err, 'load emergency requests');
+      }
     }
 
     const currentUserSession = await authService.getCurrentUser();
@@ -419,9 +448,13 @@ export const emergencyAccessService = {
 
   async approveEmergencyAccess(requestId) {
     if (isConfigured) {
-      const { data, error } = await supabase.rpc('approve_emergency_access', { p_request_id: requestId });
-      if (error) throw error;
-      return data;
+      try {
+        const { data, error } = await supabase.rpc('approve_emergency_access', { p_request_id: requestId });
+        if (error) throw error;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'approve this emergency request');
+      }
     }
 
     const currentUserSession = await authService.getCurrentUser();
@@ -456,9 +489,13 @@ export const emergencyAccessService = {
     if (!reason || reason.trim().length < 3) throw new Error('A valid rejection reason is required.');
 
     if (isConfigured) {
-      const { data, error } = await supabase.rpc('reject_emergency_access', { p_request_id: requestId, p_reason: reason.trim() });
-      if (error) throw error;
-      return data;
+      try {
+        const { data, error } = await supabase.rpc('reject_emergency_access', { p_request_id: requestId, p_reason: reason.trim() });
+        if (error) throw error;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'reject this emergency request');
+      }
     }
 
     const currentUserSession = await authService.getCurrentUser();
@@ -490,10 +527,16 @@ export const emergencyAccessService = {
 
   async revokeEmergencyAccess(requestId) {
     if (isConfigured) {
-      const { data, error } = await supabase.rpc('revoke_emergency_access', { p_request_id: requestId });
-      if (error) throw error;
-      return data;
+      try {
+        const { data, error } = await supabase.rpc('revoke_emergency_access', { p_request_id: requestId });
+        if (error) throw error;
+        return data;
+      } catch (err) {
+        throw formatOnlineError(err, 'revoke this emergency session');
+      }
     }
+
+    await this.expireEmergencyAccess();
 
     const currentUserSession = await authService.getCurrentUser();
     if (!currentUserSession?.user) throw new Error('Authentication required.');
@@ -567,6 +610,12 @@ export const emergencyAccessService = {
   },
 
   async getAuthorizedDocument(requestId) {
+    if (isConfigured) {
+      throw new Error(
+        'Online protected document retrieval is not yet wired to Supabase in this build. Switch to offline local mode (remove VITE_SUPABASE_* env vars) to preview document authorization locally.'
+      );
+    }
+
     await this.expireEmergencyAccess();
 
     const currentUserSession = await authService.getCurrentUser();
@@ -640,6 +689,7 @@ export const emergencyAccessService = {
   },
 
   async getNotifications() {
+    if (isConfigured) return [];
     const current = await authService.getCurrentUser();
     if (!current) return [];
     const db = getOfflineDB();
@@ -648,6 +698,7 @@ export const emergencyAccessService = {
   },
 
   async markNotificationRead(notificationId) {
+    if (isConfigured) return;
     const db = getOfflineDB();
     const notification = db.notifications.find(n => n.id === notificationId);
     if (notification) notification.is_read = true;
